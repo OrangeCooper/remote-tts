@@ -7,7 +7,7 @@ import { MessageBubble } from "../components/MessageBubble";
 import { Slider } from "../components/Slider";
 import { StatusPill } from "../components/StatusPill";
 import { Toggle } from "../components/Toggle";
-import { createRemoteSocket } from "../lib/socket";
+import { createRemoteSocket, getSocketConfigurationError, getSocketUrl } from "../lib/socket";
 import { useSpeechQueue } from "../hooks/useSpeechQueue";
 import type { PresenceState, RemoteMessage, RoomAck } from "../types";
 
@@ -51,6 +51,12 @@ export function ListenerPage({ onHome }: ListenerPageProps) {
   );
 
   useEffect(() => {
+    if (!getSocketUrl()) {
+      setConnectionStatus("Backend missing");
+      setError(getSocketConfigurationError());
+      return;
+    }
+
     const socket = createRemoteSocket();
     socketRef.current = socket;
 
@@ -69,7 +75,13 @@ export function ListenerPage({ onHome }: ListenerPageProps) {
 
     const storedCode = sessionStorage.getItem("remote-tts-listener-room");
     const eventName = storedCode ? "resume-listener" : "create-room";
-    socket.emit(eventName, { roomCode: storedCode }, (ack: RoomAck) => {
+    socket.timeout(8000).emit(eventName, { roomCode: storedCode }, (timeoutError: Error | null, ack?: RoomAck) => {
+      if (timeoutError || !ack) {
+        setConnectionStatus("Backend timeout");
+        setError("The Socket.IO backend did not answer. Check VITE_SOCKET_URL and make sure the Node server is running.");
+        return;
+      }
+
       if (!ack.ok || !ack.roomCode) {
         setError(ack.error || "Unable to create a listener room.");
         return;

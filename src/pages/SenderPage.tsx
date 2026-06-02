@@ -4,7 +4,7 @@ import { ArrowRight, Check, Home, Send, WifiOff } from "lucide-react";
 import { GlassButton } from "../components/GlassButton";
 import { StatusPill } from "../components/StatusPill";
 import { clampMessage, formatTime, normalizeRoomCode } from "../lib/format";
-import { createRemoteSocket } from "../lib/socket";
+import { createRemoteSocket, getSocketConfigurationError, getSocketUrl } from "../lib/socket";
 import type { DeliveryReceipt, PresenceState, RoomAck, SendAck, SentMessage } from "../types";
 
 interface SenderPageProps {
@@ -32,6 +32,12 @@ export function SenderPage({ initialCode = "", onHome }: SenderPageProps) {
   const remaining = MAX_MESSAGE - message.length;
 
   useEffect(() => {
+    if (!getSocketUrl()) {
+      setConnectionStatus("Backend missing");
+      setError(getSocketConfigurationError());
+      return;
+    }
+
     const socket = createRemoteSocket();
     socketRef.current = socket;
     socket.on("connect", () => setConnectionStatus("Connected"));
@@ -62,8 +68,14 @@ export function SenderPage({ initialCode = "", onHome }: SenderPageProps) {
     if (!canJoin || !socketRef.current) return;
     setJoining(true);
     setError("");
-    socketRef.current.emit("join-room", { roomCode, senderName }, (ack: RoomAck) => {
+    socketRef.current.timeout(8000).emit("join-room", { roomCode, senderName }, (timeoutError: Error | null, ack?: RoomAck) => {
       setJoining(false);
+      if (timeoutError || !ack) {
+        setConnectionStatus("Backend timeout");
+        setError("The Socket.IO backend did not answer. Check VITE_SOCKET_URL and make sure the Node server is running.");
+        return;
+      }
+
       if (!ack.ok) {
         setError(ack.error || "Unable to join this room.");
         return;
@@ -108,19 +120,19 @@ export function SenderPage({ initialCode = "", onHome }: SenderPageProps) {
     setSentMessages((current) => [localMessage, ...current].slice(0, 12));
     setMessage("");
     socketRef.current.emit("sender-typing", { roomCode, isTyping: false });
-    socketRef.current.emit("send-message", { roomCode, text, clientMessageId }, (ack: SendAck) => {
+    socketRef.current.timeout(8000).emit("send-message", { roomCode, text, clientMessageId }, (timeoutError: Error | null, ack?: SendAck) => {
       setSentMessages((current) =>
         current.map((item) =>
           item.clientMessageId === clientMessageId
             ? {
                 ...item,
-                status: ack.ok ? "sent" : "failed",
-                statusText: ack.ok ? (ack.listenerOnline ? "Sent" : "Listener offline") : ack.error || "Failed"
+                status: ack?.ok ? "sent" : "failed",
+                statusText: ack?.ok ? (ack.listenerOnline ? "Sent" : "Listener offline") : timeoutError ? "Backend timeout" : ack?.error || "Failed"
               }
             : item
         )
       );
-      if (!ack.ok) setError(ack.error || "Message failed.");
+      if (timeoutError || !ack?.ok) setError(timeoutError ? "The Socket.IO backend did not answer." : ack?.error || "Message failed.");
     });
   };
 

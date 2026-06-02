@@ -102,12 +102,18 @@ Vercel does not host long-lived Socket.IO WebSocket servers in ordinary serverle
    ```bash
    VITE_SOCKET_URL=https://your-backend.example.com
    ```
-3. Deploy the frontend:
+3. In the backend host, set `CLIENT_ORIGIN` to your Vercel frontend URL:
+   ```bash
+   CLIENT_ORIGIN=https://your-project.vercel.app
+   ```
+4. Deploy the frontend:
    ```bash
    npx vercel --prod
    ```
 
 The included `vercel.json` builds the Vite app and rewrites all routes to `index.html`.
+
+If `VITE_SOCKET_URL` is missing on a `*.vercel.app` deployment, the app shows a backend configuration error instead of sitting on “Reconnecting” forever. That error means the frontend deployed correctly, but the persistent Socket.IO server is not reachable from the browser.
 
 ## Security Notes
 
